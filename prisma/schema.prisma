@@ -1,0 +1,376 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum Topic {
+  SORTING
+  ARRAY
+  BINARY_SEARCH
+  STRINGS
+  LINKED_LIST
+  RECURSION
+  BIT_MANIPULATION
+  STACK_AND_QUEUE
+  SLIDING_WINDOW_TWO_POINTER
+  HEAP
+  GREEDY
+  BINARY_TREE
+  BINARY_SEARCH_TREE
+  GRAPH
+  DP
+  TRIES
+}
+
+enum RoadmapType {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  PLACEMENT_PREP
+  CODING_INTERVIEW
+  DAILY_CHALLENGE
+  CHALLENGE_50_DAYS
+  CHALLENGE_100_DAYS
+}
+
+enum AttemptStatus {
+  SOLVED
+  ATTEMPTED
+  SKIPPED
+}
+
+enum BadgeTier {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum FriendStatus {
+  PENDING
+  ACCEPTED
+}
+
+enum Platform {
+  LEETCODE
+  GFG
+  CODEFORCES
+  MANUAL
+}
+
+// ─────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────
+
+model User {
+  id              String   @id @default(uuid())
+  clerkId         String   @unique
+  email           String   @unique
+  username        String   @unique
+  college         String?
+  
+  // XP & Levels
+  xp              Int      @default(0)
+  level           Int      @default(1)          // 1–10
+  
+  // Streaks
+  currentStreak   Int      @default(0)
+  longestStreak   Int      @default(0)
+  lastSolvedDate  DateTime?
+  
+  // Platform connections
+  leetcodeHandle  String?
+  gfgHandle       String?
+  codeforcesHandle String?
+  lastSyncedAt    DateTime?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  attempts              UserProblemAttempt[]
+  roadmapProgresses     UserRoadmapProgress[]
+  badges                UserBadge[]
+  dailyCompletions      DailyChallengeCompletion[]
+  challengeProgresses   UserChallengeProgress[]
+  sentRequests          FriendConnection[]       @relation("SentRequests")
+  receivedRequests      FriendConnection[]       @relation("ReceivedRequests")
+
+  @@index([clerkId])
+  @@index([xp])
+}
+
+// ─────────────────────────────────────────
+// PROBLEM
+// ─────────────────────────────────────────
+
+model Problem {
+  id              String      @id @default(uuid())
+  title           String
+  difficulty      Difficulty
+  topic           Topic
+
+  // Platform links
+  leetcodeSlug    String?     
+  gfgUrl          String?
+  codeforcesId    String?
+
+  // 3-level hint system
+  hintPattern     String      // Level 1 — pattern recognition
+  hintApproach    String      // Level 2 — how to approach
+  hintOptimize    String      // Level 3 — optimization clue
+
+  // AI follow-up
+  followUpProblemId String?   // points to a simpler Problem.id
+
+  createdAt       DateTime    @default(now())
+
+  // Relations
+  attempts              UserProblemAttempt[]
+  roadmapProblems       RoadmapProblem[]
+  dailyChallenges       DailyChallenge[]
+  challengeDayProblems  ChallengeDayProblem[]
+
+  @@index([topic])
+  @@index([difficulty])
+}
+
+// ─────────────────────────────────────────
+// USER PROBLEM ATTEMPT
+// ─────────────────────────────────────────
+
+model UserProblemAttempt {
+  id          String        @id @default(uuid())
+  userId      String
+  problemId   String
+  status      AttemptStatus
+  platform    Platform      @default(LEETCODE)
+  hintsUsed   Int           @default(0)   // 0, 1, 2, or 3
+  solvedAt    DateTime?
+  timeTaken   Int?                         // seconds
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id])
+  problem     Problem       @relation(fields: [problemId], references: [id])
+
+  @@unique([userId, problemId])
+  @@index([userId])
+  @@index([problemId])
+  @@index([status])
+}
+
+// ─────────────────────────────────────────
+// ROADMAP
+// ─────────────────────────────────────────
+
+model Roadmap {
+  id          String       @id @default(uuid())
+  name        String
+  type        RoadmapType  @unique
+  description String?
+  totalDays   Int?         // only for 50/100 day challenges
+
+  createdAt   DateTime     @default(now())
+
+  problems    RoadmapProblem[]
+  progresses  UserRoadmapProgress[]
+}
+
+// junction: ordered problems inside a roadmap
+model RoadmapProblem {
+  id          String   @id @default(uuid())
+  roadmapId   String
+  problemId   String
+  order       Int      // position in roadmap sequence
+
+  roadmap     Roadmap  @relation(fields: [roadmapId], references: [id])
+  problem     Problem  @relation(fields: [problemId], references: [id])
+
+  @@unique([roadmapId, order])
+  @@unique([roadmapId, problemId])
+  @@index([roadmapId])
+}
+
+// ─────────────────────────────────────────
+// USER ROADMAP PROGRESS
+// ─────────────────────────────────────────
+
+model UserRoadmapProgress {
+  id                   String   @id @default(uuid())
+  userId               String
+  roadmapId            String
+  currentOrder         Int      @default(0)   // index in roadmap
+  completedProblemIds  String[] @default([])   // array of problemIds
+  isCompleted          Boolean  @default(false)
+
+  startedAt            DateTime @default(now())
+  completedAt          DateTime?
+
+  user                 User     @relation(fields: [userId], references: [id])
+  roadmap              Roadmap  @relation(fields: [roadmapId], references: [id])
+
+  @@unique([userId, roadmapId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────
+// DAILY CHALLENGE
+// ─────────────────────────────────────────
+
+model DailyChallenge {
+  id          String    @id @default(uuid())
+  date        DateTime  @db.Date   // one record per calendar day
+  problemId   String
+
+  createdAt   DateTime  @default(now())
+
+  problem     Problem                    @relation(fields: [problemId], references: [id])
+  completions DailyChallengeCompletion[]
+
+  @@unique([date])
+  @@index([date])
+}
+
+model DailyChallengeCompletion {
+  id               String         @id @default(uuid())
+  userId           String
+  dailyChallengeId String
+  completedAt      DateTime       @default(now())
+
+  user             User           @relation(fields: [userId], references: [id])
+  dailyChallenge   DailyChallenge @relation(fields: [dailyChallengeId], references: [id])
+
+  @@unique([userId, dailyChallengeId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────
+// 50 & 100 DAY CHALLENGES
+// ─────────────────────────────────────────
+
+// one row per challenge type (50_DAYS, 100_DAYS)
+model Challenge {
+  id          String      @id @default(uuid())
+  type        RoadmapType @unique  // CHALLENGE_50_DAYS or CHALLENGE_100_DAYS
+  totalDays   Int                  // 50 or 100
+  description String?
+
+  days        ChallengeDay[]
+  progresses  UserChallengeProgress[]
+}
+
+// one row per day in the challenge
+model ChallengeDay {
+  id          String   @id @default(uuid())
+  challengeId String
+  dayNumber   Int      // 1 to 50 or 1 to 100
+
+  challenge   Challenge           @relation(fields: [challengeId], references: [id])
+  problems    ChallengeDayProblem[]
+
+  @@unique([challengeId, dayNumber])
+  @@index([challengeId])
+}
+
+// 2 problems per day (as you specified)
+model ChallengeDayProblem {
+  id           String       @id @default(uuid())
+  dayId        String
+  problemId    String
+  order        Int          // 1 or 2
+
+  day          ChallengeDay @relation(fields: [dayId], references: [id])
+  problem      Problem      @relation(fields: [problemId], references: [id])
+
+  @@unique([dayId, order])
+  @@unique([dayId, problemId])
+}
+
+// tracks each user's progress in a challenge
+model UserChallengeProgress {
+  id                   String    @id @default(uuid())
+  userId               String
+  challengeId          String
+  currentDay           Int       @default(1)
+  completedDays        Int[]     @default([])   // [1, 2, 3 ...]
+  isCompleted          Boolean   @default(false)
+
+  startedAt            DateTime  @default(now())
+  completedAt          DateTime?
+
+  user                 User      @relation(fields: [userId], references: [id])
+  challenge            Challenge @relation(fields: [challengeId], references: [id])
+
+  @@unique([userId, challengeId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────
+// BADGES
+// ─────────────────────────────────────────
+
+model Badge {
+  id          String     @id @default(uuid())
+  name        String     // e.g. "Array Intermediate"
+  topic       Topic
+  tier        BadgeTier
+  description String
+  condition   Int        // number of problems to solve to earn this badge
+                         // e.g. 5 = beginner, 10 = intermediate, 15 = advanced
+
+  users       UserBadge[]
+
+  @@unique([topic, tier])
+}
+
+model UserBadge {
+  id        String   @id @default(uuid())
+  userId    String
+  badgeId   String
+  earnedAt  DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id])
+  badge     Badge    @relation(fields: [badgeId], references: [id])
+
+  @@unique([userId, badgeId])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────
+// FRIEND CONNECTIONS
+// ─────────────────────────────────────────
+
+model FriendConnection {
+  id          String       @id @default(uuid())
+  senderId    String
+  receiverId  String
+  status      FriendStatus @default(PENDING)
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  sender      User         @relation("SentRequests",     fields: [senderId],   references: [id])
+  receiver    User         @relation("ReceivedRequests", fields: [receiverId], references: [id])
+
+  @@unique([senderId, receiverId])
+  @@index([senderId])
+  @@index([receiverId])
+}
